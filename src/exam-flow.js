@@ -119,6 +119,7 @@ export function tickExam(previous,dt,sample=null) {
     if(old.elapsed===0)s.windChecks={...s.windChecks,[s.stage]:{speed:sample.windSpeed??s.wind.speed,label:s.wind.label}};
     s.practical=tickPractical(old,{...sample,time:s.elapsed},dt);
     s.events.push(...s.practical.events.slice(old.events.length).map(e=>({...e,stage:s.stage})));
+    if(s.practical.stopped) {s.interrupted=true;enter(s,'result');return s;}
     if(s.practical.fatal) {enter(s,'result');return s;}
     if(s.practical.done) {
       if(s.practical.flight)s.flights.push({...s.practical.flight,subject:s.stage});
@@ -140,4 +141,4 @@ export function tickExam(previous,dt,sample=null) {
   }
   return s;
 }
-export function examResult(s) {return {...scoreExam(s.events),interrupted:s.interrupted,pauses:s.pauses||0};}
+export function examResult(s) {const result=scoreExam(s.events);return {...result,meetsReference:!s.interrupted&&result.meetsReference,interrupted:s.interrupted,pauses:s.pauses||0};}

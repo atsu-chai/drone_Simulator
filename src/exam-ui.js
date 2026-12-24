@@ -26,6 +26,7 @@ function power(s) {
 }
 const clock=seconds=>`${Math.floor(seconds/60)}分${String(Math.floor(seconds%60)).padStart(2,'0')}秒`;
 function resultSummary(s,r) {
+  if(r.interrupted&&!r.fatal)return {title:'模擬採点（公式の合否ではない）',score:'転倒のため練習中断',note:'中断までの減点のみを表示します。',actions:!s.flightOnly?'':'<div class="exam-result-actions"><button type="button" data-retry>もう一度飛ぶ</button><button type="button" data-exit>練習メニューへ戻る</button></div>'};
   if(!s.flightOnly)return {title:'模擬採点（公式の合否ではない）',score:r.fatal?'試験中止':`残り ${r.remaining} / 100点`,note:r.fatal?'中止に該当する事象がありました。':`参考の70点と比較：${r.meetsReference?'基準点以上':'基準点未満'}`,actions:''};
   const stage=examStages.find(stage=>stage.id===s.flightOnly);
   return {title:`${stage.title}の飛行のみ／模擬採点（公式の合否ではない）`,score:r.fatal?'試験中止':`減点 ${r.deduction}点`,note:`${r.fatal?'中止に該当する事象がありました。':'この飛行の減点のみです。机上、口述、記録は含みません。'}／経過 ${clock(s.elapsed)}（制限 ${clock(stage.limit)}）`,actions:'<div class="exam-result-actions"><button type="button" data-retry>もう一度飛ぶ</button><button type="button" data-exit>練習メニューへ戻る</button></div>'};

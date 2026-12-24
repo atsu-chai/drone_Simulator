@@ -15,7 +15,7 @@ const bearingLabels=['前方','右前','右','右後ろ','後ろ','左後ろ','�
 export function windBearingLabel(fromDeg) {
   return bearingLabels[Math.round(((fromDeg%360)+360)%360/45)%8];
 }
-function nextUniform(env) {
+export function nextUniform(env) {
   env.rng=(env.rng+0x6D2B79F5)|0;
   let t=Math.imul(env.rng^(env.rng>>>15),1|env.rng);
   t=(t+Math.imul(t^(t>>>7),61|t))^t;
@@ -75,4 +75,21 @@ export function stepEnvironment(env,dt,height=0) {
   if(speed>windSpeedCap){x*=windSpeedCap/speed;z*=windSpeedCap/speed;}
   env.wind={x,z,speed:Math.min(speed,windSpeedCap)};
   return env.wind;
+}
+
+// Independent stream keeps the weather, GNSS and barometer sequence unchanged.
+export function estimateFlight(env,d,dt) {
+  const sensor=env.sensor??={rng:env.seed^0x52415445,velocity:{},bias:{},heading:0};
+  const e={grounded:d.y<=0&&d.vy<=0,x:d.x+env.gnssX,z:d.z+env.gnssZ,altitude:d.y+env.baro,
+    roll:d.roll+env.imuBias.roll,pitch:d.pitch+env.imuBias.pitch};
+  for(const axis of ['vx','vy','vz']) {
+    const last=sensor.velocity[axis]??d[axis];
+    sensor.velocity[axis]=last+(d[axis]-last)*(1-Math.exp(-dt/.045));
+    sensor.bias[axis]=wander(sensor,sensor.bias[axis]??0,.025,.55,dt);
+    e[axis]=sensor.velocity[axis]+sensor.bias[axis];
+  }
+  sensor.heading=wander(sensor,sensor.heading,.8*degree,12,dt);
+  e.yaw=Math.atan2(Math.sin(d.yaw+sensor.heading),Math.cos(d.yaw+sensor.heading));
+  for(const axis of ['rollRate','pitchRate','yawRate'])e[axis]=d[axis]+nextNormal(sensor)*.08*degree;
+  return e;
 }

@@ -1,6 +1,6 @@
 import {layouts,squarePath,abnormalTargets,eightCenters,figureEightLap,fieldZone,insideRectangle} from './course-layout.js';
 import {segmentDistance} from './training.js';
-import {touchesCone,safetyLimits} from './flight-safety.js';
+import {touchesCone,safetyLimits,safetyMessages} from './flight-safety.js';
 import {examinerInstructions} from './exam-content.js';
 const angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -95,7 +95,7 @@ function expectedYaw(p,d) {
   return Math.atan2(s.target.x-from.x,s.target.z-from.z);
 }
 export function tickPractical(previous,sample,dt) {
-  if(previous.done||previous.fatal||dt<=0)return previous;
+  if(previous.done||previous.fatal||previous.stopped||dt<=0)return previous;
   const p={...previous,events:[...previous.events],issues:{...previous.issues},segments:structuredClone(previous.segments)},d=sample.drone,s=p.plan[p.step];
   p.elapsed+=dt;const input=sample.input||{},prior=p.previous;
   p.previous={x:d.x,y:d.y,z:d.z,yaw:d.yaw,vx:d.vx||0,vz:d.vz||0};
@@ -106,7 +106,20 @@ export function tickPractical(previous,sample,dt) {
     if(intentional)emit(p,'instruction','次の指示前の操縦による移動・姿勢変化','premature');
   }
   if(p.elapsed>practicalLimits[p.subject])emit(p,'fatal','制限時間超過');
-  if(layouts[p.courseId].markers.some(marker=>touchesCone(d,marker)))emit(p,'fatal','コーンとの接触');
+  const impact=d.failure?sample.touchdowns?.at(-1):null;
+  if(layouts[p.courseId].markers.some(marker=>touchesCone(impact??d,marker))) {
+    emit(p,'fatal','コーンとの接触');
+    return p;
+  }
+  if(d.failure) {
+    const tip=d.failure==='slide-over'||d.failure==='tilt-over';
+    if(tip && s.kind==='land' && !p.fatal) {
+      if(!p.calls[`${p.step}:land`])emit(p,'safety-call','着陸前の安全確認呼称なし');
+      emit(p,'landing',safetyMessages[d.failure]);
+      p.stopped=true;
+    } else emit(p,'fatal',safetyMessages[d.failure]);
+    return p;
+  }
   p.speedTime=speed(d)>=safetyLimits.dangerousSpeed?p.speedTime+dt:0;
   if(p.speedTime>=safetyLimits.speedHold)emit(p,'fatal','危険な速度');
   if(d.y>safetyLimits.maximumAltitude||!['x','y','z','yaw','vx','vz','vy'].every(k=>Number.isFinite(d[k])))emit(p,'fatal','制御不能');
