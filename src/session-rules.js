@@ -52,7 +52,7 @@ export function desiredAltitude(state) {
 }
 export function landedAt(state,point) {
   const d=state.drone;
-  return state.hasTakenOff && state.groundTime>=.3 && d.y<=.001 && Math.hypot(d.x-point.x,d.z-point.z)<.9 && Math.hypot(d.vx,d.vz)<.55;
+  return !d.failure && state.hasTakenOff && state.groundTime>=.3 && d.y<=.001 && Math.hypot(d.x-point.x,d.z-point.z)<.9 && Math.hypot(d.vx,d.vz)<.55;
 }
 export function pauseFlight(state) {
   if(!state.running || state.paused)return false;

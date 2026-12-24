@@ -40,9 +40,7 @@ export function createDemonstration(subject='square') {
     step({...layout.takeoff,y:0},layout.altitude/.55,'landing','H上空で水平移動を止めてから、静かに降下して着陸します。');
     step(position,3,'complete',`${layout.title}の見本を終了しました。次はご自身で操作してみましょう。`);
   }
-  return {
-    duration:total,steps,
-    sample(time) {
+  function motion(time) {
       const t=Math.max(0,Math.min(total,time));
       const index=steps.findIndex(s=>t<s.end);const step=steps[index<0?steps.length-1:index];
       const progress=Math.max(0,Math.min(1,(t-step.start)/(step.end-step.start)));
@@ -65,6 +63,18 @@ export function createDemonstration(subject='square') {
         velocity={x:-Math.sin(angle)*2.5*angularRate,y:0,z:Math.cos(angle)*2.5*angularRate};
       }
       return {...position,yaw,velocity,courseId:step.courseId,phase:step.phase,caption:step.caption,stepIndex:index<0?steps.length-1:index,progress:t/total,done:t>=total};
+  }
+  return {
+    duration:total,steps,
+    sample(time) {
+      const t=Math.max(0,Math.min(total,time)),pose=motion(t);
+      // Smooth acceleration across joins, including the change of bank at H.
+      const before=motion(t-.3).velocity,after=motion(t+.3).velocity;
+      const ax=(after.x-before.x)/.6+.15*pose.velocity.x;
+      const az=(after.z-before.z)/.6+.15*pose.velocity.z;
+      const sin=Math.sin(pose.yaw),cos=Math.cos(pose.yaw);
+      const lean=value=>Math.max(-.25,Math.min(.25,Math.atan2(value,9.81)));
+      return {...pose,pitch:lean(ax*sin+az*cos),roll:lean(az*sin-ax*cos)};
     },
   };
 }

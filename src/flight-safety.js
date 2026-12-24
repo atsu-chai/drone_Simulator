@@ -24,8 +24,15 @@ export function evaluateFlightSafety(state,dt) {
     const event={type,points,fatal,phase:state.phase,time:Number((state.simulationTime-state.startTime/1000).toFixed(3)),position:{x:d.x,y:d.y,z:d.z},input:{...state.rawInput},velocity:{x:d.vx,y:d.vy,z:d.vz},source:'training-safety',...details};
     state.evaluation.events.push(event);events.push(event);if(fatal)state.evaluation.fatal=true;
   };
-  const cone=layout.markers.find(marker=>touchesCone(d,marker));
-  if(cone)emit('cone-collision',0,true,{marker:cone.label});
+  const impact=d.failure?state.touchdowns.at(-1):null;
+  const cone=layout.markers.find(marker=>touchesCone(impact??d,marker));
+  if(cone || d.failure) {
+    const evidence=impact?{contact:impact,velocity:impact.velocity}:{};
+    if(cone)emit('cone-collision',0,true,{marker:cone.label,...evidence});
+    else emit(d.failure,0,true,evidence);
+    state.processedTouchdowns=state.touchdowns.length;
+    return events;
+  }
   state.dangerousSpeedTime=Math.hypot(d.vx,d.vz)>=safetyLimits.dangerousSpeed?(state.dangerousSpeedTime||0)+dt:0;
   if(state.dangerousSpeedTime>=safetyLimits.speedHold)emit('dangerous-speed',0,true);
   if(d.y>safetyLimits.maximumAltitude)emit('lost-altitude-control',0,true);
@@ -50,7 +57,10 @@ export const safetyMessages={
   'lost-altitude-control':'高度が練習範囲を大きく超えました。上昇入力を小さくしてください。',
   'unexpected-touchdown':'飛行課題の途中で接地しました。高度を維持して経路を完了してください。',
   'landing-outside':'H以外へ着陸しました。H上空で停止してから降下してください。',
-  'hard-impact':'強い接地衝撃を記録しました。接地直前は降下を緩めてください。',
+  'hard-impact':'降下速度が大きく墜落しました。',
+  'tilt-over':'傾いたまま接地し転倒しました。',
+  'slide-over':'接地時の横滑りで転倒しました。',
+  'prop-strike':'プロペラが地面に接触し破損しました。',
   'hard-landing':'接地時の降下速度が大きくなりました。低高度では降下を緩めてください。',
   'landing-slide':'水平速度が残ったまま接地しました。H上空で停止してから降下してください。',
   'early-emergency-descent':'H上空へ着く前に高度を下げました。高度を維持して移動してから降下してください。',

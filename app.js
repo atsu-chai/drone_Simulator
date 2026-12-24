@@ -3,7 +3,7 @@ import {createPresentationNarrator} from './src/presentation-narrator.js';
 import {aircraftDimensions,fitAircraftBounds} from './src/aircraft-geometry.js';
 import {createControllerInput,keyboardInput,inputCentered} from './src/controller-input.js';
 import {summarizeFlight} from './src/flight-results.js';
-import {advanceFlightFrame} from './src/flight-frame.js';
+import {advanceFlightFrame,boundedFrameTime} from './src/flight-frame.js';
 import {evaluateFlightCoaching,coachingMessages} from './src/flight-coaching.js';
 import {createFlightState, transitionFlightPhase, navigationTarget, desiredAltitude, landedAt, pauseFlight, recordSessionInput, phaseMission, taskLimits, squareTargets, figureEightTargets} from "./src/session-rules.js";
 import {evaluateFlightSafety, safetyMessages, coneDimensions} from "./src/flight-safety.js";
@@ -235,6 +235,7 @@ function initThreeWorld() {
 
   const sun = new THREE.DirectionalLight(0xfff2d2, 2.8);
   sun.position.set(-18, 28, 14);
+  world.sun=sun;
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -36;
@@ -457,6 +458,15 @@ function buildDrone() {
   });
   fitDroneModel(fallback,world.propellers);
   group.add(fallback);
+  const lamp=new THREE.SphereGeometry(.021,10,8);
+  for(const front of [true,false]) {
+    const material=new THREE.MeshBasicMaterial({color:front?0xff3020:0x28ff85,toneMapped:false});
+    for(const side of [-1,1]) {
+      const light=new THREE.Mesh(lamp,material);
+      light.position.set(.12*side,0,front ? .13 : -.13);
+      group.add(light);
+    }
+  }
   world.headingArrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(0,aircraftDimensions.halfHeight+.06,0),aircraftDimensions.radius*1.8,0x58ffb0,.22,.16);
   group.add(world.headingArrow);
 
@@ -548,19 +558,19 @@ function updateThreeWorld(dt) {
     if(field.exam)setExamField(field,Boolean(examSession));
   }
   world.pilotEye.set(layout.pilot.x, 1.65, layout.pilot.z);
-  world.drone.position.set(-d.x, d.y + aircraftDimensions.centerHeight, d.z);
+  world.drone.position.set(-d.x, d.y + (d.failure ? aircraftDimensions.radius : aircraftDimensions.centerHeight), d.z);
   world.drone.rotation.set(d.pitch, -d.yaw, -d.roll);
   world.headingArrow.visible=!examSession&&(state.mode==='practice' || Boolean(state.presentation));
 
   if (world.droneMixer) {
-    world.droneMixer.timeScale = clamp((d.thrustNewtons - 0.5) / 4.5, 0, 3.2);
+    world.droneMixer.timeScale = 3.2*Math.sqrt(clamp(d.thrustNewtons/flightModel.maxThrustNewtons,0,1));
     world.droneMixer.update(dt);
   }
   world.propellers.forEach((prop, index) => {
     // Fallback mesh order is rear/front in scene x, which mirrors logical x.
     const motorThrust = d.motors?.[[3,2,0,1][index]] ?? d.thrustNewtons / 4;
-    const rotorSpeed = 8 + motorThrust * 7.2;
-    prop.rotation.y += (index % 2 ? -1 : 1) * rotorSpeed * dt;
+    const rotorSpeed = 17*Math.sqrt(motorThrust);
+    prop.rotation.y += ([1,-1,-1,1][index]) * rotorSpeed * dt;
   });
   world.rotorDiscs.forEach((disc) => {
     const thrustAcceleration = d.thrustNewtons / flightModel.massKg;
@@ -569,7 +579,9 @@ function updateThreeWorld(dt) {
 
   updateWindsock(dt);
   world.ground.mesh.material=state.cameraMode==='pilot'?world.ground.textured:world.ground.plain;
-  world.shadow.position.set(-d.x, 0.04, d.z);
+  const sun=world.sun.position;
+  const projection=(world.drone.position.y-.04)/sun.y;
+  world.shadow.position.set(-d.x-sun.x*projection, .04, d.z-sun.z*projection);
   const shadowScale = clamp(1.15 - d.y * 0.12, 0.35, 1.15);
   world.shadow.scale.set(shadowScale, shadowScale, shadowScale);
   world.shadow.material.opacity = clamp(0.28 - d.y * 0.045, 0.07, 0.28);
@@ -761,10 +773,10 @@ function reset(nextSubject) {
 }
 
 async function startExam() {
-  if(state.running || state.presentation) return;
+  if(state.running || state.presentation || state.drone.failure) return;
   if(isExamSubject(state.subject)){await startFullExam();return;}
   // Browsers only allow audio to begin from the user's start click.
-  if(document.getElementById("motorSoundEnabled").checked)motorAudio.start();
+  if(document.getElementById("motorSoundEnabled").checked)motorAudio.start(state.environment.seed);
   pollController(0);
   if(state.subject!=="demo") {
     ui.start.disabled=true;
@@ -966,11 +978,12 @@ function renderInputMonitor(input) {
 function updateMotorSound() {
   if(!state.running || state.paused || state.presentation || !document.getElementById("motorSoundEnabled").checked){motorAudio.update(null);return;}
   const d=state.drone,pilot=layouts[state.courseId].pilot;
-  motorAudio.update(motorAudioParameters(d.motors,flightModel.maxThrustNewtons/4,{distance:Math.hypot(d.x-pilot.x,d.y-1.65,d.z-pilot.z),lateral:d.x-pilot.x}));
+  motorAudio.update(motorAudioParameters(d.motors,flightModel.maxThrustNewtons/4,{distance:Math.hypot(d.x-pilot.x,d.y-1.65,d.z-pilot.z),lateral:d.x-pilot.x,airspeed:Math.hypot(d.vx-state.environment.wind.x,d.vz-state.environment.wind.z)}));
 }
 
 function loop() {
-  const frameDt = world.clock ? Math.min(0.1, world.clock.getDelta()) : 0.016;
+  const elapsed = world.clock ? world.clock.getDelta() : .016;
+  const frameDt = boundedFrameTime(elapsed);
   if(state.presentation) {
     updatePresentation(frameDt);updateThreeWorld(frameDt);renderReadouts();renderInputMonitor({});requestAnimationFrame(loop);return;
   }
@@ -981,7 +994,7 @@ function loop() {
     if(examSession.stage!=='result')stepEnvironment(state.environment,frameDt,1.5);
     advanceExam(frameDt,false);
   }
-  advanceFlightFrame(state,frameDt,input,updatePhysics,updateMission);
+  advanceFlightFrame(state,elapsed,input,updatePhysics,updateMission);
   if(examScreen)examScreen.render(examSession,state.environment,state.paused,examPauseReason);
   updateThreeWorld(frameDt);
   updateMotorSound();
@@ -1057,7 +1070,7 @@ function updatePresentation(dt) {
   if(!player.paused) player.time=Math.min(player.timeline.duration,player.time+dt*player.speed);
   const sample=player.timeline.sample(player.time);player.sample=sample;
   state.courseId=sample.courseId;Object.assign(takeoffPoint,layouts[sample.courseId].takeoff);
-  Object.assign(state.drone,{x:sample.x,y:sample.y,z:sample.z,yaw:sample.yaw,pitch:0,roll:0,vx:sample.velocity.x,vy:sample.velocity.y,vz:sample.velocity.z,thrustNewtons:sample.y>.05?11.3:0});
+  Object.assign(state.drone,{x:sample.x,y:sample.y,z:sample.z,yaw:sample.yaw,pitch:sample.pitch,roll:sample.roll,motors:Array(4).fill(sample.y>.05?11.3/4:0),vx:sample.velocity.x,vy:sample.velocity.y,vz:sample.velocity.z,thrustNewtons:sample.y>.05?11.3:0});
   state.elapsed=player.time;state.simulationTime=player.time;
   ui.phaseTitle.textContent=`見本 / ${layouts[sample.courseId].title}`;
   ui.examiner.textContent=sample.caption;
@@ -1272,7 +1285,7 @@ async function startFullExam() {
     const now=new Date(),local=new Date(now.getTime()+9*3600000);
     const flightOnly=subjects[state.subject].examStage||null;
     examSession=flow.createExam({seed:crypto.getRandomValues(new Uint32Array(1))[0],date:local.toISOString().slice(0,10),epoch:local.getTime(),wind:{label:windPresets[state.environment.preset].label,speed:state.environment.wind.speed},flightOnly});
-    if(document.getElementById('motorSoundEnabled').checked)motorAudio.start();
+    if(document.getElementById('motorSoundEnabled').checked)motorAudio.start(state.environment.seed);
     examReturnMode=state.mode;state.mode='exam';state.cameraMode='pilot';world.snapCamera=true;state.running=false;state.paused=false;state.keys.clear();
     examSaved=false;examPauseReason='';
     const leave=()=>{reset(state.subject);resizeRenderer();};
