@@ -4,7 +4,7 @@
 
 ## 目的と現在地
 
-0.10.0 の飛行モデル更新を既存の `codex/flight-realism-2` で実装し、同ブランチへコミット。**未push、PR未作成**（GitHubの同期状態は `git status -sb` で確認）。実装はCodex（gpt-6.3-astra）、差分の確認・画面確認はClaude。
+0.10.0 の飛行モデル更新を既存の `codex/flight-realism-2` で実装し、同ブランチへコミット。2026-12-24にpushし、`main` 向けPRを作成（**未統合**。最新の状態はGitHubで確認）。実装はCodex（gpt-6.3-astra）、差分の確認・画面確認はClaude。
 
 - 接地原因と停止・再試行、模擬評価、推定誤差、急降下、傾斜旋回、低fps、影・灯火・回転・見本・機体音を変更。[物理モデルと測定値](physics-model.md)、[判断D014](decisions.md) を参照。販売停止・アクセス制御は維持。
 - 2026-12-24、Node.js 25.2.1。新規 `node --test tests/realism.test.js` 12件成功。既存テストの変更なし。`npm test` は全138件成功（Codexの制限環境ではサービス系が待ち受けできず、制限のない環境で再実行した結果）。`npm run check` と `git diff --check` 成功。
